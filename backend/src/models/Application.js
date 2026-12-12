@@ -6,6 +6,8 @@ const applicationSchema = new mongoose.Schema({
   studentName: { type: String, required: true, trim: true },
   studentEmail: { type: String, required: true, lowercase: true, trim: true },
   skills: { type: [String], default: [] },
+  roleApplied: { type: String, default: "", trim: true, maxlength: 100 },
+  weeklyAvailability: { type: Number, min: 1, max: 80 },
   message: { type: String, default: "", maxlength: 2000 },
   status: { type: String, enum: ["Pending", "Accepted", "Rejected"], default: "Pending" }
 }, { timestamps: true });
