@@ -21,6 +21,10 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState("");
+  const [statusFilter,setStatusFilter]=useState("all");
+  const [savedIds,setSavedIds]=useState([]);
+  const [showProfile,setShowProfile]=useState(false);
+  const [profileForm,setProfileForm]=useState({headline:"",bio:"",skills:"",interests:"",portfolio:""});
   const [showProject, setShowProject] = useState(false);
   const [showTask, setShowTask] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -42,6 +46,7 @@ export default function App() {
   }
   useEffect(() => { (async()=>{const token=localStorage.getItem("circuit_token");if(token){try{const {data}=await api.get("/auth/me");setUser(data.user);}catch{localStorage.removeItem("circuit_token");}}setAuthReady(true);})(); }, []);
   useEffect(() => { if(user) loadProjects(); }, [user]);
+  useEffect(() => { if(user?._id) { setSavedIds(JSON.parse(localStorage.getItem("circuit_saved_"+user._id)||"[]")); setProfileForm({headline:user.headline||"",bio:user.bio||"",skills:(user.skills||[]).join(", "),interests:(user.interests||[]).join(", "),portfolio:user.portfolio||""}); } }, [user]);
   useEffect(() => { if(user?.role==="student"&&view==="applications")api.get("/applications/mine").then(({data})=>setApplications(data)).catch(e=>setError(e.response?.data?.message||"Could not load applications")); }, [user,view]);
 
   async function openProject(project) {
@@ -74,7 +79,9 @@ export default function App() {
   async function reviewApplications(project){try{const {data}=await api.get(`/applications/project/${project._id}`);setApplications(data);setView("projectApplications");}catch(e){setError(e.response?.data?.message||"Could not load applications");}}
   async function decideApplication(application,status){try{const {data}=await api.patch(`/applications/${application._id}`,{status});setApplications(applications.map(item=>item._id===application._id?data:item));}catch(e){setError(e.response?.data?.message||"Could not update application");}}
   function signOut(){localStorage.removeItem("circuit_token");setUser(null);setSelected(null);setView("overview");}
-  const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
+  function toggleSaved(id){setSavedIds(current=>{const next=current.includes(id)?current.filter(x=>x!==id):[...current,id];localStorage.setItem("circuit_saved_"+user._id,JSON.stringify(next));return next;});}
+  async function saveProfile(e){e.preventDefault();try{const payload={...profileForm,skills:profileForm.skills.split(",").map(x=>x.trim()).filter(Boolean),interests:profileForm.interests.split(",").map(x=>x.trim()).filter(Boolean)};const {data}=await api.patch("/auth/me",payload);setUser(data.user);setShowProfile(false);setError("Profile saved.");}catch(e){setError(e.response?.data?.message||"Could not save profile.");}}
+  const filtered = useMemo(() => projects.filter(p => {const text=[p.title,p.description,...(p.techStack||[])].join(" ").toLowerCase();return text.includes(query.toLowerCase())&&(statusFilter==="all"||p.status===statusFilter)&&(view!=="saved"||savedIds.includes(p._id));}), [projects,query,statusFilter,view,savedIds]);
   const totalTasks = projects.reduce((n, p) => n + (p.taskCount || 0), 0);
   const doneTasks = projects.reduce((n, p) => n + (p.completedTasks || 0), 0);
 
@@ -86,14 +93,15 @@ export default function App() {
       <div className="brand"><div className="brand-mark"><Activity size={20}/></div><span>CIRCUIT</span></div>
       <div className="workspace-label">WORKSPACE</div>
       <button className={`nav-item ${view==="overview"?"active":""}`} onClick={() => {setSelected(null);setView("overview")}}><FolderKanban size={18}/> Projects</button>
-      {user.role==="student"&&<button className={`nav-item ${view==="applications"?"active":""}`} onClick={()=>{setSelected(null);setView("applications")}}><Activity size={18}/> My applications</button>}
+      {user.role==="student"&&<><button className={`nav-item ${view==="saved"?"active":""}`} onClick={()=>{setSelected(null);setView("saved")}}><CheckCircle2 size={18}/> Saved projects</button><button className={`nav-item ${view==="applications"?"active":""}`} onClick={()=>{setSelected(null);setView("applications")}}><Activity size={18}/> My applications</button></>}
+      <button className="nav-item profile-nav" onClick={()=>setShowProfile(true)}><Users size={18}/> My profile</button>
       <div className="sidebar-bottom"><div className="avatar">{initials(user.name)}</div><div><b>{user.name}</b><small>{user.role}</small><button className="signout" onClick={signOut}>Sign out</button></div></div>
     </aside>
 
     <main className="main">
       <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> Projects</div><div className="top-right"><span className="status-dot"></span> {user.role==="creator"?"Creator workspace":"Student workspace"} <div className="avatar small">{initials(user.name)}</div></div></header>
       <div className="content">
-        <div className="page-heading"><div><div className="eyebrow">ENGINEERING WORKSPACE</div><h1>{selected ? selected.title : "Project workspace"}</h1><p>{selected ? selected.description || "Manage tasks and track project progress." : "Plan, build and track your team's engineering projects."}</p></div>
+        <div className="page-heading"><div><div className="eyebrow">ENGINEERING WORKSPACE</div><h1>{selected ? selected.title : view==="saved"?"Saved projects":user.role==="student"?"Discover projects":"Project workspace"}</h1><p>{selected ? selected.description || "Manage tasks and track project progress." : user.role==="student"?"Find a team, learn by building, and grow your portfolio.":"Plan, build and track your team's engineering projects."}</p></div>
           {selected ? (user.role==="creator"&&String(selected.creator)===String(user._id)?<button className="primary-btn" onClick={() => setShowTask(true)}><Plus size={17}/> Add task</button>:user.role==="student"?<button className="primary-btn" onClick={()=>setShowApply(true)}>Apply to project</button>:null) : user.role==="creator"?<button className="primary-btn" onClick={() => setShowProject(true)}><Plus size={17}/> New project</button>:null}
         </div>
 
@@ -103,20 +111,20 @@ export default function App() {
             <Stat icon={<FolderKanban/>} label="Total projects" value={projects.length} note="In your workspace"/>
             <Stat icon={<CheckCircle2/>} label="Tasks completed" value={doneTasks} note={`Out of ${totalTasks} total tasks`}/>
             <Stat icon={<Activity/>} label="Overall progress" value={`${totalTasks ? Math.round(doneTasks/totalTasks*100) : 0}%`} note="Across all projects"/>
-            <Stat icon={<Users/>} label="Active teams" value={projects.length ? 1 : 0} note="Collaborative workspace"/>
+            <Stat icon={<Users/>} label={user.role==="student"?"Saved projects":"Open projects"} value={user.role==="student"?savedIds.length:projects.filter(p=>p.status==="Planning"||p.status==="In Progress").length} note={user.role==="student"?"Your personal shortlist":"Planning or in progress"}/>
           </div>
-          <div className="section-head"><div><h2>Your projects</h2><p>Everything your team is building</p></div><div className="searchbox"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects"/></div></div>
-          {loading ? <div className="empty">Loading projects...</div> : filtered.length ? <div className="project-grid">{filtered.map((p,i)=><button className="project-card" key={p._id} onClick={()=>openProject(p)}>
-            <div className="card-top"><div className="project-icon" style={{background:palette[i%palette.length]}}><Code2 size={20}/></div><span className={`pill ${p.status==="In Progress"?"green":""}`}>{p.status}</span></div>
-            <h3>{p.title}</h3><p className="project-description">{p.description || "No description added yet."}</p>
+          <div className="section-head"><div><h2>{view==="saved"?"Your shortlist":user.role==="student"?"Find your next project":"Your projects"}</h2><p>Search project names, descriptions, or technologies.</p></div><div className="discovery-controls"><div className="searchbox"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects"/></div><select aria-label="Filter by status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">All statuses</option><option>Planning</option><option>In Progress</option><option>Completed</option></select></div></div>
+          {loading ? <div className="empty">Loading projects...</div> : filtered.length ? <div className="project-grid">{filtered.map((p,i)=><article className="project-card" key={p._id}>
+            <div className="card-top"><div className="project-icon" style={{background:palette[i%palette.length]}}><Code2 size={20}/></div><div className="card-actions"><span className={`pill ${p.status==="In Progress"?"green":""}`}>{p.status}</span>{user.role==="student"&&<button className={`save-btn ${savedIds.includes(p._id)?"saved":""}`} onClick={e=>{e.stopPropagation();toggleSaved(p._id)}} aria-label="Save project">{savedIds.includes(p._id)?"★":"☆"}</button>}</div></div>
+            <button className="project-card-open" onClick={()=>openProject(p)}><h3>{p.title}</h3><p className="project-description">{p.description || "No description added yet."}</p>
             <div className="tags">{(p.techStack||[]).slice(0,4).map(t=><span key={t}>{t}</span>)}</div>
             <div className="progress-label"><span>Progress</span><b>{p.progress || 0}%</b></div><div className="progress-track"><div style={{width:`${p.progress||0}%`}}/></div>
-            <div className="card-footer"><span>{p.completedTasks||0}/{p.taskCount||0} tasks complete</span><ArrowUpRight size={17}/></div>
-          </button>)}</div> : <div className="empty-state"><div className="empty-icon"><FolderKanban/></div><h3>No projects yet</h3><p>Create your first engineering project to get started.</p><button className="primary-btn" onClick={()=>setShowProject(true)}><Plus size={16}/> Create project</button></div>}
+            <div className="card-footer"><span>{p.completedTasks||0}/{p.taskCount||0} tasks complete</span><span>View details <ArrowUpRight size={15}/></span></div></button></article>)}</div> : <div className="empty-state"><div className="empty-icon"><FolderKanban/></div><h3>{view==="saved"?"Nothing saved yet":"No matching projects"}</h3><p>{view==="saved"?"Save interesting projects with the star to find them here.":"Try another search or status filter."}</p>{user.role==="creator"&&<button className="primary-btn" onClick={()=>setShowProject(true)}><Plus size={16}/> Create project</button>}</div>}
         </> }
       </div>
     </main>
 
+    {showProfile&&<Modal title="Your profile" close={()=>setShowProfile(false)}><form onSubmit={saveProfile} className="form"><label>Headline<input maxLength="120" placeholder="Computer science student | Frontend developer" value={profileForm.headline} onChange={e=>setProfileForm({...profileForm,headline:e.target.value})}/></label><label>About you<textarea maxLength="1000" placeholder="What are you learning or hoping to build?" value={profileForm.bio} onChange={e=>setProfileForm({...profileForm,bio:e.target.value})}/></label><label>Skills <small>Separate with commas</small><input placeholder="React, UI design, Python" value={profileForm.skills} onChange={e=>setProfileForm({...profileForm,skills:e.target.value})}/></label><label>Interests <small>Separate with commas</small><input placeholder="Climate tech, accessibility" value={profileForm.interests} onChange={e=>setProfileForm({...profileForm,interests:e.target.value})}/></label><label>Portfolio link<input type="url" placeholder="https://…" value={profileForm.portfolio} onChange={e=>setProfileForm({...profileForm,portfolio:e.target.value})}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={()=>setShowProfile(false)}>Cancel</button><button className="primary-btn">Save profile</button></div></form></Modal>}
     {showApply&&selected&&<Modal title={`Apply to ${selected.title}`} close={()=>setShowApply(false)}><form onSubmit={submitApplication} className="form"><label>Skills <small>Separate skills with commas</small><input placeholder="React, design, research" value={applyForm.skills} onChange={e=>setApplyForm({...applyForm,skills:e.target.value})}/></label><label>Message<textarea required placeholder="Tell the creator why you’d like to join" value={applyForm.message} onChange={e=>setApplyForm({...applyForm,message:e.target.value})}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={()=>setShowApply(false)}>Cancel</button><button className="primary-btn">Send application</button></div></form></Modal>}
     {showProject && user.role==="creator" && <Modal title="Create a project" close={()=>setShowProject(false)}><form onSubmit={createProject} className="form">
       <label>Project name<input required autoFocus placeholder="e.g. Smart Irrigation System" value={projectForm.title} onChange={e=>setProjectForm({...projectForm,title:e.target.value})}/></label>
