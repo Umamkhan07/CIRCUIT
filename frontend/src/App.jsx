@@ -56,10 +56,16 @@ export default function App() {
   async function createProject(e) {
     e.preventDefault();
     try {
+      const openRoles = projectForm.openRoles.split("\n").map(line => { const [role,openings,hours]=line.split("|").map(x=>x.trim()); return {role,openings:Number(openings)||1,weeklyHours:Number(hours)||5}; }).filter(item=>item.role);
       const { data } = await api.post("/projects", {
-        ...projectForm, techStack: projectForm.techStack.split(",").map(x => x.trim()).filter(Boolean)
+        ...projectForm,
+        techStack: projectForm.techStack.split(",").map(x => x.trim()).filter(Boolean),
+        learningOutcomes: projectForm.learningOutcomes.split(",").map(x=>x.trim()).filter(Boolean),
+        deliverables: projectForm.deliverables.split(",").map(x=>x.trim()).filter(Boolean),
+        openRoles,
+        weeklyHours: Math.max(5,...openRoles.map(item=>item.weeklyHours))
       });
-      setProjectForm({ title: "", description: "", techStack: "" });
+      setProjectForm({title:"",description:"",techStack:"",duration:"",whoCanApply:"",openRoles:"",learningOutcomes:"",deliverables:"",certificateAvailable:false,certificateDetails:"",gradingDetails:""});
       setShowProject(false); await loadProjects(); openProject(data);
     } catch (e) { setError(e.response?.data?.message || "Could not create project"); }
   }
@@ -75,7 +81,7 @@ export default function App() {
     catch (e) { setError(e.response?.data?.message || "Could not update task"); }
   }
 
-  async function submitApplication(e){e.preventDefault();try{await api.post("/applications",{projectId:selected._id,skills:applyForm.skills.split(",").map(x=>x.trim()).filter(Boolean),message:applyForm.message});setShowApply(false);setApplyForm({skills:"",message:""});setError("Application submitted successfully.");setView("applications");}catch(e){setError(e.response?.data?.message||"Could not submit application");}}
+  async function submitApplication(e){e.preventDefault();try{await api.post("/applications",{projectId:selected._id,skills:applyForm.skills.split(",").map(x=>x.trim()).filter(Boolean),message:applyForm.message,roleApplied:applyForm.roleApplied,weeklyAvailability:Number(applyForm.weeklyAvailability)});setShowApply(false);setApplyForm({skills:"",message:"",roleApplied:"",weeklyAvailability:""});setError("Application submitted successfully.");setView("applications");}catch(e){setError(e.response?.data?.message||"Could not submit application");}}
   async function reviewApplications(project){try{const {data}=await api.get(`/applications/project/${project._id}`);setApplications(data);setView("projectApplications");}catch(e){setError(e.response?.data?.message||"Could not load applications");}}
   async function decideApplication(application,status){try{const {data}=await api.patch(`/applications/${application._id}`,{status});setApplications(applications.map(item=>item._id===application._id?data:item));}catch(e){setError(e.response?.data?.message||"Could not update application");}}
   function signOut(){localStorage.removeItem("circuit_token");setUser(null);setSelected(null);setView("overview");}
@@ -106,7 +112,7 @@ export default function App() {
         </div>
 
         {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={16}/></button></div>}
-        {view==="achievements" ? <AchievementPanel applications={applications}/> : view==="applications" ? <div className="applications-panel"><div className="section-head"><div><h2>My applications</h2><p>Follow the status of your project applications</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.project?.title||"Project"}</b><p>{a.message||"Application submitted"}</p></div><span className={`pill ${a.status==="Accepted"?"green":""}`}>{a.status}</span></article>):<div className="empty-state"><h3>No applications yet</h3><p>Explore projects and apply to join a team.</p></div>}</div> : view==="projectApplications" ? <div className="applications-panel"><button className="back-btn" onClick={()=>{setView("overview");setSelected(null)}}>← Back to projects</button><div className="section-head"><div><h2>Project applications</h2><p>Review students interested in joining your project</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.studentName}</b><p>{a.studentEmail} · {(a.skills||[]).join(", ")}</p><p>{a.message}</p></div><div className="application-actions"><span className="pill">{a.status}</span>{a.status==="Pending"&&<><button className="secondary-btn" onClick={()=>decideApplication(a,"Rejected")}>Decline</button><button className="primary-btn" onClick={()=>decideApplication(a,"Accepted")}>Accept</button></>}</div></article>):<div className="empty-state"><h3>No applications yet</h3></div>}</div> : selected ? <ProjectDetail project={selected} user={user} onReview={reviewApplications} onBack={() => setSelected(null)} onUpdate={updateTask}/> : <>
+        {view==="achievements" ? <AchievementPanel applications={applications}/> : view==="applications" ? <div className="applications-panel"><div className="section-head"><div><h2>My applications</h2><p>Follow the status of your project applications</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.project?.title||"Project"}</b><p>{a.roleApplied&&<><b>Role:</b> {a.roleApplied} · </>}{a.weeklyAvailability&&<><b>Available:</b> {a.weeklyAvailability} hrs/week · </>}{a.message||"Application submitted"}</p></div><span className={`pill ${a.status==="Accepted"?"green":""}`}>{a.status}</span></article>):<div className="empty-state"><h3>No applications yet</h3><p>Explore projects and apply to join a team.</p></div>}</div> : view==="projectApplications" ? <div className="applications-panel"><button className="back-btn" onClick={()=>{setView("overview");setSelected(null)}}>← Back to projects</button><div className="section-head"><div><h2>Project applications</h2><p>Review students interested in joining your project</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.studentName}</b><p>{a.studentEmail} · {(a.skills||[]).join(", ")}</p><p><b>Role:</b> {a.roleApplied||"Not specified"} · <b>Availability:</b> {a.weeklyAvailability||"—"} hrs/week</p><p>{a.message}</p></div><div className="application-actions"><span className="pill">{a.status}</span>{a.status==="Pending"&&<><button className="secondary-btn" onClick={()=>decideApplication(a,"Rejected")}>Decline</button><button className="primary-btn" onClick={()=>decideApplication(a,"Accepted")}>Accept</button></>}</div></article>):<div className="empty-state"><h3>No applications yet</h3></div>}</div> : selected ? <ProjectDetail project={selected} user={user} onReview={reviewApplications} onBack={() => setSelected(null)} onUpdate={updateTask}/> : <>
           <div className="stats-grid">
             <Stat icon={<FolderKanban/>} label="Total projects" value={projects.length} note="In your workspace"/>
             <Stat icon={<CheckCircle2/>} label="Tasks completed" value={doneTasks} note={`Out of ${totalTasks} total tasks`}/>
