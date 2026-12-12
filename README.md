@@ -10,13 +10,15 @@ Register as a Student to discover projects, apply, and track application status.
 
 Existing projects remain discoverable. They have no owner until newly created by a signed-in creator, so their management controls are restricted.
 
-## Deployment (Render + Vercel + MongoDB Atlas)
+## Deployment (Vercel + MongoDB Atlas)
 
-1. Push this project to a GitHub repository. `.env`, `node_modules`, and build output are excluded by `.gitignore`.
-2. Create a MongoDB Atlas cluster and database user. Use the cluster connection string as `MONGO_URI`; add the Render service's outbound IP ranges to the Atlas IP access list after creating the Render service.
-3. In Render, create a Blueprint from the repo and select `render.yaml`. It builds from `backend`, runs `npm ci` and `npm start`, and generates a JWT secret. Supply `MONGO_URI` and a temporary `CLIENT_ORIGIN` such as `http://localhost:5173` on first setup. Once deployed, copy the API URL.
-4. In Vercel, import the same repository and set its Root Directory to `frontend`. Add `VITE_API_URL` with the API URL plus `/api` (for example, `https://circuit-api.onrender.com/api`), then deploy.
-5. Copy the Vercel site URL into Render's `CLIENT_ORIGIN`, save and redeploy. Confirm the API health endpoint at `<API URL>/api/health` and test sign-up/login on the Vercel site.
+This repository deploys as two Vercel projects: one for the React site and one for the Express API. Vercel supports Express directly. A MongoDB Atlas cluster is required because Vercel cannot connect to your local MongoDB.
 
-The Render Blueprint uses its free web-service plan. Free Render web services spin down after 15 minutes without traffic and can take about a minute to wake. A new Atlas database starts empty; local MongoDB records are not copied automatically. See [Render free service limitations](https://render.com/docs/free), [Render Blueprint configuration](https://render.com/docs/blueprint-spec), [Vercel Vite deployment](https://vercel.com/docs/frameworks/frontend/vite), and [Atlas connection requirements](https://www.mongodb.com/docs/atlas/troubleshoot-connection/).
+1. Import this GitHub repository into Vercel twice. For the API project set **Root Directory** to `backend`; for the website project set it to `frontend`. Leave Vercel's detected framework/build settings in place (Express for the API, Vite for the site).
+2. Create an Atlas cluster and database user. Add `0.0.0.0/0` to the Atlas IP access list so Vercel's dynamic IPs can connect. Use a strong, unique database password. Atlas warns that this permits connection attempts from any IP, so never expose the database URI or credentials.
+3. In the API Vercel project, add `MONGO_URI` (Atlas connection URI with the database name `circuit`), `JWT_SECRET` (a new private random value of at least 32 characters), and `CLIENT_ORIGIN` (temporarily `http://localhost:5173`). Add them to Production and Preview as needed. Never commit these values to GitHub.
+4. Deploy the API and copy its Vercel URL. Check `<API URL>/api/health` and confirm it returns `{"status":"ok","app":"CIRCUIT API"}`.
+5. In the website Vercel project, set `VITE_API_URL` to `<API URL>/api`, then deploy the site.
+6. Copy the site URL into the API project's `CLIENT_ORIGIN` and redeploy the API. Test registration, login, project discovery, and role-specific actions.
 
+Vercel Express deployment: https://vercel.com/docs/frameworks/backend/express. Atlas Vercel integration and its dynamic-IP requirement: https://www.mongodb.com/docs/atlas/reference/partner-integrations/vercel/. Atlas notes that a `/0` entry allows access from anywhere: https://www.mongodb.com/docs/atlas/security/ip-access-list/. A new Atlas database starts empty; local MongoDB records are not copied automatically.
