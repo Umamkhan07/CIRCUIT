@@ -1,0 +1,3 @@
+import mongoose from "mongoose";
+const projectSchema = new mongoose.Schema({title:{type:String,required:true,trim:true},description:{type:String,default:""},purpose:{type:String,default:""},techStack:[String],learningOutcomes:[String],deliverables:[String],weeklyHours:{type:Number,default:5},duration:{type:String,default:"4 weeks"},openRoles:[{role:String,openings:{type:Number,default:1}}],status:{type:String,enum:["Planning","In Progress","Completed"],default:"Planning"},creator:{type:mongoose.Schema.Types.ObjectId,ref:"User",index:true}},{timestamps:true});
+export default mongoose.model("Project",projectSchema);

@@ -1,0 +1,13 @@
+import {Router} from "express";
+import User from "../models/User.js";
+import {requireAuth} from "../middleware/auth.js";
+import {signToken} from "../utils/jwt.js";
+import {hashPassword,verifyPassword} from "../utils/passwords.js";
+const router=Router();
+const safe=u=>({_id:u._id,name:u.name,email:u.email,role:u.role,headline:u.headline,bio:u.bio,skills:u.skills,interests:u.interests,portfolio:u.portfolio});
+const tokenFor=u=>signToken({id:u._id.toString(),role:u.role,name:u.name,email:u.email},process.env.JWT_SECRET);
+router.post("/register",async(req,res)=>{try{const {name,email,password,role,headline="",bio="",skills=[],interests=[],portfolio=""}=req.body;if(!name?.trim()||!email?.trim()||!password||!role)return res.status(400).json({message:"Name, email, password and account type are required."});if(!["student","creator"].includes(role))return res.status(400).json({message:"Choose student or creator."});if(password.length<8)return res.status(400).json({message:"Password must be at least 8 characters."});const normalized=email.trim().toLowerCase();if(await User.exists({email:normalized}))return res.status(409).json({message:"An account with this email already exists."});const user=await User.create({name,email:normalized,password:await hashPassword(password),role,headline,bio,skills,interests,portfolio});return res.status(201).json({token:tokenFor(user),user:safe(user)});}catch(e){return res.status(400).json({message:e.code===11000?"An account with this email already exists.":e.message});}});
+router.post("/login",async(req,res)=>{try{const user=await User.findOne({email:req.body.email?.trim().toLowerCase()}).select("+password");if(!user||!await verifyPassword(req.body.password||"",user.password))return res.status(401).json({message:"Email or password is incorrect."});return res.json({token:tokenFor(user),user:safe(user)});}catch(e){return res.status(500).json({message:e.message});}});
+router.get("/me",requireAuth,async(req,res)=>{const user=await User.findById(req.user.id);if(!user)return res.status(404).json({message:"Account not found."});res.json({user:safe(user)});});
+router.patch("/me",requireAuth,async(req,res)=>{try{const allowed={headline:req.body.headline,bio:req.body.bio,skills:req.body.skills,interests:req.body.interests,portfolio:req.body.portfolio};for(const key of Object.keys(allowed))if(allowed[key]===undefined)delete allowed[key];const user=await User.findByIdAndUpdate(req.user.id,allowed,{new:true,runValidators:true});res.json({user:safe(user)});}catch(e){res.status(400).json({message:e.message});}});
+export default router;

@@ -1,0 +1,144 @@
+import { useEffect, useMemo, useState } from "react";
+import { Activity, ArrowUpRight, CheckCircle2, Circle, Code2, FolderKanban, Plus, Search, Users, X } from "lucide-react";
+import api from "./api";
+
+const palette = ["#dff5e8", "#e8e8ff", "#fff0dc", "#fce4ec", "#e0f2fe"];
+const initials = (s = "") => s.split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase();
+
+function AuthGate({onSuccess}) {
+  const [mode,setMode]=useState("login"),[role,setRole]=useState("student"),[form,setForm]=useState({name:"",email:"",password:""}),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  async function submit(e){e.preventDefault();setError("");setBusy(true);try{const {data}=await api.post(`/auth/${mode}`,{...form,role});localStorage.setItem("circuit_token",data.token);onSuccess(data.user);}catch(err){setError(err.response?.data?.message||"Could not connect to CIRCUIT. Check that the API is running.");}finally{setBusy(false);}}
+  return <div className="auth-screen"><div className="auth-visual"><div className="brand"><div className="brand-mark"><Activity size={20}/></div><span>CIRCUIT</span></div><div><div className="workspace-label">BUILD TOGETHER</div><h1>Turn what you know into what you can show.</h1><p>Find collaborators, join ambitious projects and build experience that moves you forward.</p></div><small>STUDENT PROJECT COLLABORATION</small></div><div className="auth-side"><form className="auth-card" onSubmit={submit}><div className="eyebrow">YOUR NEXT CHAPTER STARTS HERE</div><h2>{mode==="login"?"Welcome back":"Create your account"}</h2><p>{mode==="login"?"Sign in to your CIRCUIT workspace.":"Join a community that builds by doing."}</p>{mode==="register"&&<><label>Full name<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>I’m joining as<select value={role} onChange={e=>setRole(e.target.value)}><option value="student">Student</option><option value="creator">Project creator</option></select></label></>}<label>Email<input type="email" required autoComplete="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label><label>Password<input type="password" required minLength="8" autoComplete={mode==="login"?"current-password":"new-password"} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label>{error&&<div className="error-banner">{error}</div>}<button className="primary-btn auth-submit" disabled={busy}>{busy?"Please wait…":mode==="login"?"Sign in":"Create account"}</button><p className="auth-switch">{mode==="login"?"New to CIRCUIT?":"Already have an account?"} <button type="button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("")}}>{mode==="login"?"Create an account":"Sign in"}</button></p></form></div></div>;
+}
+
+export default function App() {
+  const [user,setUser] = useState(null);
+  const [authReady,setAuthReady] = useState(false);
+  const [view,setView] = useState("overview");
+  const [applications,setApplications] = useState([]);
+  const [showApply,setShowApply] = useState(false);
+  const [applyForm,setApplyForm] = useState({skills:"",message:""});
+  const [projects, setProjects] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [query, setQuery] = useState("");
+  const [showProject, setShowProject] = useState(false);
+  const [showTask, setShowTask] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [projectForm, setProjectForm] = useState({ title: "", description: "", techStack: "" });
+  const [taskForm, setTaskForm] = useState({ title: "", assignee: "" });
+
+  async function loadProjects() {
+    try {
+      setError("");
+      const { data } = await api.get("/projects");
+      setProjects(data);
+      if (selected) {
+        const refreshed = data.find(p => p._id === selected._id);
+        if (refreshed) setSelected(refreshed);
+      }
+    } catch (e) { setError(e.response?.data?.message || "Could not connect to backend. Check that the server and MongoDB are running."); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { (async()=>{const token=localStorage.getItem("circuit_token");if(token){try{const {data}=await api.get("/auth/me");setUser(data.user);}catch{localStorage.removeItem("circuit_token");}}setAuthReady(true);})(); }, []);
+  useEffect(() => { if(user) loadProjects(); }, [user]);
+  useEffect(() => { if(user?.role==="student"&&view==="applications")api.get("/applications/mine").then(({data})=>setApplications(data)).catch(e=>setError(e.response?.data?.message||"Could not load applications")); }, [user,view]);
+
+  async function openProject(project) {
+    try { const { data } = await api.get(`/projects/${project._id}`); setSelected({...data.project,tasks:data.tasks}); }
+    catch (e) { setError(e.response?.data?.message || "Could not load project"); }
+  }
+  async function createProject(e) {
+    e.preventDefault();
+    try {
+      const { data } = await api.post("/projects", {
+        ...projectForm, techStack: projectForm.techStack.split(",").map(x => x.trim()).filter(Boolean)
+      });
+      setProjectForm({ title: "", description: "", techStack: "" });
+      setShowProject(false); await loadProjects(); openProject(data);
+    } catch (e) { setError(e.response?.data?.message || "Could not create project"); }
+  }
+  async function createTask(e) {
+    e.preventDefault();
+    try {
+      await api.post("/tasks", { projectId: selected._id, ...taskForm });
+      setTaskForm({ title: "", assignee: "" }); setShowTask(false); await openProject(selected); await loadProjects();
+    } catch (e) { setError(e.response?.data?.message || "Could not create task"); }
+  }
+  async function updateTask(task, status) {
+    try { await api.patch(`/tasks/${task._id}`, { status }); await openProject(selected); await loadProjects(); }
+    catch (e) { setError(e.response?.data?.message || "Could not update task"); }
+  }
+
+  async function submitApplication(e){e.preventDefault();try{await api.post("/applications",{projectId:selected._id,skills:applyForm.skills.split(",").map(x=>x.trim()).filter(Boolean),message:applyForm.message});setShowApply(false);setApplyForm({skills:"",message:""});setError("Application submitted successfully.");setView("applications");}catch(e){setError(e.response?.data?.message||"Could not submit application");}}
+  async function reviewApplications(project){try{const {data}=await api.get(`/applications/project/${project._id}`);setApplications(data);setView("projectApplications");}catch(e){setError(e.response?.data?.message||"Could not load applications");}}
+  async function decideApplication(application,status){try{const {data}=await api.patch(`/applications/${application._id}`,{status});setApplications(applications.map(item=>item._id===application._id?data:item));}catch(e){setError(e.response?.data?.message||"Could not update application");}}
+  function signOut(){localStorage.removeItem("circuit_token");setUser(null);setSelected(null);setView("overview");}
+  const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
+  const totalTasks = projects.reduce((n, p) => n + (p.taskCount || 0), 0);
+  const doneTasks = projects.reduce((n, p) => n + (p.completedTasks || 0), 0);
+
+  if(!authReady)return <div className="auth-loading">CIRCUIT</div>;
+  if(!user)return <AuthGate onSuccess={setUser}/>;
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Activity size={20}/></div><span>CIRCUIT</span></div>
+      <div className="workspace-label">WORKSPACE</div>
+      <button className={`nav-item ${view==="overview"?"active":""}`} onClick={() => {setSelected(null);setView("overview")}}><FolderKanban size={18}/> Projects</button>
+      {user.role==="student"&&<button className={`nav-item ${view==="applications"?"active":""}`} onClick={()=>{setSelected(null);setView("applications")}}><Activity size={18}/> My applications</button>}
+      <div className="sidebar-bottom"><div className="avatar">{initials(user.name)}</div><div><b>{user.name}</b><small>{user.role}</small><button className="signout" onClick={signOut}>Sign out</button></div></div>
+    </aside>
+
+    <main className="main">
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> Projects</div><div className="top-right"><span className="status-dot"></span> {user.role==="creator"?"Creator workspace":"Student workspace"} <div className="avatar small">{initials(user.name)}</div></div></header>
+      <div className="content">
+        <div className="page-heading"><div><div className="eyebrow">ENGINEERING WORKSPACE</div><h1>{selected ? selected.title : "Project workspace"}</h1><p>{selected ? selected.description || "Manage tasks and track project progress." : "Plan, build and track your team's engineering projects."}</p></div>
+          {selected ? (user.role==="creator"&&String(selected.creator)===String(user._id)?<button className="primary-btn" onClick={() => setShowTask(true)}><Plus size={17}/> Add task</button>:user.role==="student"?<button className="primary-btn" onClick={()=>setShowApply(true)}>Apply to project</button>:null) : user.role==="creator"?<button className="primary-btn" onClick={() => setShowProject(true)}><Plus size={17}/> New project</button>:null}
+        </div>
+
+        {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={16}/></button></div>}
+        {view==="applications" ? <div className="applications-panel"><div className="section-head"><div><h2>My applications</h2><p>Follow the status of your project applications</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.project?.title||"Project"}</b><p>{a.message||"Application submitted"}</p></div><span className={`pill ${a.status==="Accepted"?"green":""}`}>{a.status}</span></article>):<div className="empty-state"><h3>No applications yet</h3><p>Explore projects and apply to join a team.</p></div>}</div> : view==="projectApplications" ? <div className="applications-panel"><button className="back-btn" onClick={()=>{setView("overview");setSelected(null)}}>← Back to projects</button><div className="section-head"><div><h2>Project applications</h2><p>Review students interested in joining your project</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.studentName}</b><p>{a.studentEmail} · {(a.skills||[]).join(", ")}</p><p>{a.message}</p></div><div className="application-actions"><span className="pill">{a.status}</span>{a.status==="Pending"&&<><button className="secondary-btn" onClick={()=>decideApplication(a,"Rejected")}>Decline</button><button className="primary-btn" onClick={()=>decideApplication(a,"Accepted")}>Accept</button></>}</div></article>):<div className="empty-state"><h3>No applications yet</h3></div>}</div> : selected ? <ProjectDetail project={selected} user={user} onReview={reviewApplications} onBack={() => setSelected(null)} onUpdate={updateTask}/> : <>
+          <div className="stats-grid">
+            <Stat icon={<FolderKanban/>} label="Total projects" value={projects.length} note="In your workspace"/>
+            <Stat icon={<CheckCircle2/>} label="Tasks completed" value={doneTasks} note={`Out of ${totalTasks} total tasks`}/>
+            <Stat icon={<Activity/>} label="Overall progress" value={`${totalTasks ? Math.round(doneTasks/totalTasks*100) : 0}%`} note="Across all projects"/>
+            <Stat icon={<Users/>} label="Active teams" value={projects.length ? 1 : 0} note="Collaborative workspace"/>
+          </div>
+          <div className="section-head"><div><h2>Your projects</h2><p>Everything your team is building</p></div><div className="searchbox"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects"/></div></div>
+          {loading ? <div className="empty">Loading projects...</div> : filtered.length ? <div className="project-grid">{filtered.map((p,i)=><button className="project-card" key={p._id} onClick={()=>openProject(p)}>
+            <div className="card-top"><div className="project-icon" style={{background:palette[i%palette.length]}}><Code2 size={20}/></div><span className={`pill ${p.status==="In Progress"?"green":""}`}>{p.status}</span></div>
+            <h3>{p.title}</h3><p className="project-description">{p.description || "No description added yet."}</p>
+            <div className="tags">{(p.techStack||[]).slice(0,4).map(t=><span key={t}>{t}</span>)}</div>
+            <div className="progress-label"><span>Progress</span><b>{p.progress || 0}%</b></div><div className="progress-track"><div style={{width:`${p.progress||0}%`}}/></div>
+            <div className="card-footer"><span>{p.completedTasks||0}/{p.taskCount||0} tasks complete</span><ArrowUpRight size={17}/></div>
+          </button>)}</div> : <div className="empty-state"><div className="empty-icon"><FolderKanban/></div><h3>No projects yet</h3><p>Create your first engineering project to get started.</p><button className="primary-btn" onClick={()=>setShowProject(true)}><Plus size={16}/> Create project</button></div>}
+        </> }
+      </div>
+    </main>
+
+    {showApply&&selected&&<Modal title={`Apply to ${selected.title}`} close={()=>setShowApply(false)}><form onSubmit={submitApplication} className="form"><label>Skills <small>Separate skills with commas</small><input placeholder="React, design, research" value={applyForm.skills} onChange={e=>setApplyForm({...applyForm,skills:e.target.value})}/></label><label>Message<textarea required placeholder="Tell the creator why you’d like to join" value={applyForm.message} onChange={e=>setApplyForm({...applyForm,message:e.target.value})}/></label><div className="modal-actions"><button type="button" className="secondary-btn" onClick={()=>setShowApply(false)}>Cancel</button><button className="primary-btn">Send application</button></div></form></Modal>}
+    {showProject && user.role==="creator" && <Modal title="Create a project" close={()=>setShowProject(false)}><form onSubmit={createProject} className="form">
+      <label>Project name<input required autoFocus placeholder="e.g. Smart Irrigation System" value={projectForm.title} onChange={e=>setProjectForm({...projectForm,title:e.target.value})}/></label>
+      <label>Description<textarea placeholder="What are you building?" value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></label>
+      <label>Tech stack <small>Separate technologies with commas</small><input placeholder="React, Node.js, MongoDB" value={projectForm.techStack} onChange={e=>setProjectForm({...projectForm,techStack:e.target.value})}/></label>
+      <div className="modal-actions"><button type="button" className="secondary-btn" onClick={()=>setShowProject(false)}>Cancel</button><button className="primary-btn">Create project</button></div>
+    </form></Modal>}
+    {showTask && user.role==="creator" && <Modal title="Add a task" close={()=>setShowTask(false)}><form onSubmit={createTask} className="form">
+      <label>Task title<input required autoFocus placeholder="e.g. Design database schema" value={taskForm.title} onChange={e=>setTaskForm({...taskForm,title:e.target.value})}/></label>
+      <label>Assignee<input placeholder="Team member name" value={taskForm.assignee} onChange={e=>setTaskForm({...taskForm,assignee:e.target.value})}/></label>
+      <div className="modal-actions"><button type="button" className="secondary-btn" onClick={()=>setShowTask(false)}>Cancel</button><button className="primary-btn">Add task</button></div>
+    </form></Modal>}
+  </div>;
+}
+
+function Stat({icon,label,value,note}) { return <div className="stat-card"><div className="stat-icon">{icon}</div><div className="stat-label">{label}</div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>; }
+function Modal({title,close,children}) { return <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&close()}><div className="modal"><div className="modal-head"><h2>{title}</h2><button onClick={close}><X/></button></div>{children}</div></div>; }
+function ProjectDetail({project,user,onReview,onBack,onUpdate}) {
+  const tasks = project.tasks || [];
+  return <div className="detail-wrap"><button className="back-btn" onClick={onBack}>← Back to projects</button>
+    <div className="detail-summary"><div><span className="eyebrow">PROJECT DETAILS</span><h2>{project.title}</h2><p>{project.description}</p><div className="tags">{(project.techStack||[]).map(t=><span key={t}>{t}</span>)}</div></div><div className="detail-progress"><strong>{tasks.length ? Math.round(tasks.filter(t=>t.status==="Done").length/tasks.length*100):0}%</strong><span>completed</span></div></div>
+    <div className="section-head"><div><h2>Project tasks</h2><p>Track work across your project</p></div><div className="detail-actions">{user.role==="creator"&&String(project.creator)===String(user._id)&&<button className="secondary-btn" onClick={()=>onReview(project)}>Review applications</button>}<span className="task-count">{tasks.length} tasks</span></div></div>
+    {tasks.length ? <div className="task-list">{tasks.map(task=><div className="task-row" key={task._id}><div className="task-title"><span className={`task-dot ${task.status==="Done"?"done":task.status==="In Progress"?"doing":""}`}></span><div><b>{task.title}</b><small>{task.assignee || "Unassigned"}</small></div></div><select value={task.status} disabled={user.role!=="creator"||String(project.creator)!==String(user._id)} onChange={e=>onUpdate(task,e.target.value)}><option>To Do</option><option>In Progress</option><option>Done</option></select></div>)}</div> : <div className="empty-state compact"><div className="empty-icon"><Circle/></div><h3>No tasks yet</h3><p>Add tasks to start tracking project progress.</p></div>}
+  </div>;
+}\n

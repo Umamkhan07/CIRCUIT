@@ -1,0 +1,10 @@
+import {Router} from "express";
+import mongoose from "mongoose";
+import Task from "../models/Task.js";
+import Project from "../models/Project.js";
+import {requireAuth,allowRoles} from "../middleware/auth.js";
+const router=Router();
+router.post("/",requireAuth,allowRoles("creator"),async(req,res)=>{try{const {projectId,title,assignee}=req.body;if(!mongoose.isValidObjectId(projectId)||!title?.trim())return res.status(400).json({message:"Project and title are required"});if(!await Project.exists({_id:projectId,creator:req.user.id}))return res.status(404).json({message:"Project not found or not owned by you"});res.status(201).json(await Task.create({project:projectId,title,assignee}));}catch(e){res.status(400).json({message:e.message});}});
+router.patch("/:id",requireAuth,allowRoles("creator"),async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({message:"Invalid task ID"});if(!["To Do","In Progress","Done"].includes(req.body.status))return res.status(400).json({message:"Invalid task status"});const task=await Task.findById(req.params.id);if(!task)return res.status(404).json({message:"Task not found"});if(!await Project.exists({_id:task.project,creator:req.user.id}))return res.status(403).json({message:"You do not own this project"});task.status=req.body.status;await task.save();res.json(task);}catch(e){res.status(400).json({message:e.message});}});
+router.delete("/:id",requireAuth,allowRoles("creator"),async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({message:"Invalid task ID"});const task=await Task.findById(req.params.id);if(!task)return res.status(404).json({message:"Task not found"});if(!await Project.exists({_id:task.project,creator:req.user.id}))return res.status(403).json({message:"You do not own this project"});await task.deleteOne();res.json({message:"Task deleted"});}catch(e){res.status(400).json({message:e.message});}});
+export default router;
