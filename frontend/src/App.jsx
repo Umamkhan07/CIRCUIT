@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, ArrowUpRight, CheckCircle2, Circle, Code2, FolderKanban, Plus, Search, Users, X } from "lucide-react";
+import { Activity, ArrowUpRight, Award, CheckCircle2, Circle, Code2, FolderKanban, Plus, Search, Trophy, Users, X } from "lucide-react";
 import api from "./api";
 
 const palette = ["#dff5e8", "#e8e8ff", "#fff0dc", "#fce4ec", "#e0f2fe"];
@@ -17,7 +17,7 @@ export default function App() {
   const [view,setView] = useState("overview");
   const [applications,setApplications] = useState([]);
   const [showApply,setShowApply] = useState(false);
-  const [applyForm,setApplyForm] = useState({skills:"",message:""});
+  const [applyForm,setApplyForm] = useState({skills:"",message:"",roleApplied:"",weeklyAvailability:""});
   const [projects, setProjects] = useState([]);
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState("");
@@ -29,7 +29,7 @@ export default function App() {
   const [showTask, setShowTask] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [projectForm, setProjectForm] = useState({ title: "", description: "", techStack: "" });
+  const [projectForm, setProjectForm] = useState({title:"",description:"",techStack:"",duration:"",whoCanApply:"",openRoles:"",learningOutcomes:"",deliverables:"",certificateAvailable:false,certificateDetails:"",gradingDetails:""});
   const [taskForm, setTaskForm] = useState({ title: "", assignee: "" });
 
   async function loadProjects() {
@@ -47,7 +47,7 @@ export default function App() {
   useEffect(() => { (async()=>{const token=localStorage.getItem("circuit_token");if(token){try{const {data}=await api.get("/auth/me");setUser(data.user);}catch{localStorage.removeItem("circuit_token");}}setAuthReady(true);})(); }, []);
   useEffect(() => { if(user) loadProjects(); }, [user]);
   useEffect(() => { if(user?._id) { setSavedIds(JSON.parse(localStorage.getItem("circuit_saved_"+user._id)||"[]")); setProfileForm({headline:user.headline||"",bio:user.bio||"",skills:(user.skills||[]).join(", "),interests:(user.interests||[]).join(", "),portfolio:user.portfolio||""}); } }, [user]);
-  useEffect(() => { if(user?.role==="student"&&view==="applications")api.get("/applications/mine").then(({data})=>setApplications(data)).catch(e=>setError(e.response?.data?.message||"Could not load applications")); }, [user,view]);
+  useEffect(() => { if(user?.role==="student"&&(view==="applications"||view==="achievements"))api.get("/applications/mine").then(({data})=>setApplications(data)).catch(e=>setError(e.response?.data?.message||"Could not load applications")); }, [user,view]);
 
   async function openProject(project) {
     try { const { data } = await api.get(`/projects/${project._id}`); setSelected({...data.project,tasks:data.tasks}); }
@@ -93,7 +93,7 @@ export default function App() {
       <div className="brand"><div className="brand-mark"><Activity size={20}/></div><span>CIRCUIT</span></div>
       <div className="workspace-label">WORKSPACE</div>
       <button className={`nav-item ${view==="overview"?"active":""}`} onClick={() => {setSelected(null);setView("overview")}}><FolderKanban size={18}/> Projects</button>
-      {user.role==="student"&&<><button className={`nav-item ${view==="saved"?"active":""}`} onClick={()=>{setSelected(null);setView("saved")}}><CheckCircle2 size={18}/> Saved projects</button><button className={`nav-item ${view==="applications"?"active":""}`} onClick={()=>{setSelected(null);setView("applications")}}><Activity size={18}/> My applications</button></>}
+      {user.role==="student"&&<><button className={`nav-item ${view==="achievements"?"active":""}`} onClick={()=>{setSelected(null);setView("achievements")}}><Trophy size={18}/> Achievements</button><button className={`nav-item ${view==="saved"?"active":""}`} onClick={()=>{setSelected(null);setView("saved")}}><CheckCircle2 size={18}/> Saved projects</button><button className={`nav-item ${view==="applications"?"active":""}`} onClick={()=>{setSelected(null);setView("applications")}}><Activity size={18}/> My applications</button></>}
       <button className="nav-item profile-nav" onClick={()=>setShowProfile(true)}><Users size={18}/> My profile</button>
       <div className="sidebar-bottom"><div className="avatar">{initials(user.name)}</div><div><b>{user.name}</b><small>{user.role}</small><button className="signout" onClick={signOut}>Sign out</button></div></div>
     </aside>
@@ -102,11 +102,11 @@ export default function App() {
       <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> Projects</div><div className="top-right"><span className="status-dot"></span> {user.role==="creator"?"Creator workspace":"Student workspace"} <div className="avatar small">{initials(user.name)}</div></div></header>
       <div className="content">
         <div className="page-heading"><div><div className="eyebrow">ENGINEERING WORKSPACE</div><h1>{selected ? selected.title : view==="saved"?"Saved projects":user.role==="student"?"Discover projects":"Project workspace"}</h1><p>{selected ? selected.description || "Manage tasks and track project progress." : user.role==="student"?"Find a team, learn by building, and grow your portfolio.":"Plan, build and track your team's engineering projects."}</p></div>
-          {selected ? (user.role==="creator"&&String(selected.creator)===String(user._id)?<button className="primary-btn" onClick={() => setShowTask(true)}><Plus size={17}/> Add task</button>:user.role==="student"?<button className="primary-btn" onClick={()=>setShowApply(true)}>Apply to project</button>:null) : user.role==="creator"?<button className="primary-btn" onClick={() => setShowProject(true)}><Plus size={17}/> New project</button>:null}
+          {selected ? (user.role==="creator"&&String(selected.creator?._id||selected.creator)===String(user._id)?<button className="primary-btn" onClick={() => setShowTask(true)}><Plus size={17}/> Add task</button>:user.role==="student"?<button className="primary-btn" onClick={()=>setShowApply(true)}>Apply to project</button>:null) : user.role==="creator"?<button className="primary-btn" onClick={() => setShowProject(true)}><Plus size={17}/> New project</button>:null}
         </div>
 
         {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={16}/></button></div>}
-        {view==="applications" ? <div className="applications-panel"><div className="section-head"><div><h2>My applications</h2><p>Follow the status of your project applications</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.project?.title||"Project"}</b><p>{a.message||"Application submitted"}</p></div><span className={`pill ${a.status==="Accepted"?"green":""}`}>{a.status}</span></article>):<div className="empty-state"><h3>No applications yet</h3><p>Explore projects and apply to join a team.</p></div>}</div> : view==="projectApplications" ? <div className="applications-panel"><button className="back-btn" onClick={()=>{setView("overview");setSelected(null)}}>← Back to projects</button><div className="section-head"><div><h2>Project applications</h2><p>Review students interested in joining your project</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.studentName}</b><p>{a.studentEmail} · {(a.skills||[]).join(", ")}</p><p>{a.message}</p></div><div className="application-actions"><span className="pill">{a.status}</span>{a.status==="Pending"&&<><button className="secondary-btn" onClick={()=>decideApplication(a,"Rejected")}>Decline</button><button className="primary-btn" onClick={()=>decideApplication(a,"Accepted")}>Accept</button></>}</div></article>):<div className="empty-state"><h3>No applications yet</h3></div>}</div> : selected ? <ProjectDetail project={selected} user={user} onReview={reviewApplications} onBack={() => setSelected(null)} onUpdate={updateTask}/> : <>
+        {view==="achievements" ? <AchievementPanel applications={applications}/> : view==="applications" ? <div className="applications-panel"><div className="section-head"><div><h2>My applications</h2><p>Follow the status of your project applications</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.project?.title||"Project"}</b><p>{a.message||"Application submitted"}</p></div><span className={`pill ${a.status==="Accepted"?"green":""}`}>{a.status}</span></article>):<div className="empty-state"><h3>No applications yet</h3><p>Explore projects and apply to join a team.</p></div>}</div> : view==="projectApplications" ? <div className="applications-panel"><button className="back-btn" onClick={()=>{setView("overview");setSelected(null)}}>← Back to projects</button><div className="section-head"><div><h2>Project applications</h2><p>Review students interested in joining your project</p></div></div>{applications.length?applications.map(a=><article className="application-card" key={a._id}><div><b>{a.studentName}</b><p>{a.studentEmail} · {(a.skills||[]).join(", ")}</p><p>{a.message}</p></div><div className="application-actions"><span className="pill">{a.status}</span>{a.status==="Pending"&&<><button className="secondary-btn" onClick={()=>decideApplication(a,"Rejected")}>Decline</button><button className="primary-btn" onClick={()=>decideApplication(a,"Accepted")}>Accept</button></>}</div></article>):<div className="empty-state"><h3>No applications yet</h3></div>}</div> : selected ? <ProjectDetail project={selected} user={user} onReview={reviewApplications} onBack={() => setSelected(null)} onUpdate={updateTask}/> : <>
           <div className="stats-grid">
             <Stat icon={<FolderKanban/>} label="Total projects" value={projects.length} note="In your workspace"/>
             <Stat icon={<CheckCircle2/>} label="Tasks completed" value={doneTasks} note={`Out of ${totalTasks} total tasks`}/>
